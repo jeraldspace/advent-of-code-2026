@@ -15,6 +15,12 @@ fn transform((x, y): (i32, i32), mode: usize) -> (i32, i32) {
     }
 }
 
+fn snap(key: &str, nodes: &mut HashMap<&str, Vec<&str>>) {
+    nodes.remove(key);
+
+    for list in nodes.values_mut() {
+        list.retain(|item| *item != key);
+
 fn gruhhhh(ught: &str) -> HashMap<&str, (i32, i32)> {
     let mut nodes: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut coords: HashMap<&str, (i32, i32)> = HashMap::new();
