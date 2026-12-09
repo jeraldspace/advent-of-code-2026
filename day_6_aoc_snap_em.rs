@@ -2,16 +2,23 @@
 // Write and run Rust online using this editor.
 use std::collections::{HashMap, HashSet, VecDeque};
 
-fn snap(key: &str, nodes: &mut HashMap<&str, Vec<&str>>) {
-    nodes.remove(key);
-
-    for list in nodes.values_mut() {
-        list.retain(|item| *item != key);
+fn transform((x, y): (i32, i32), mode: usize) -> (i32, i32) {
+    match mode {
+        0 => (x, y),
+        1 => (-y, x),
+        2 => (-x, -y),
+        3 => (y, -x),
+        4 => (-x, y),
+        5 => (y, x),
+        6 => (x, -y),
+        _ => (-y, -x),
     }
 }
 
-fn gruhhhh(ught: &str) -> HashMap<&str, Vec<&str>> {
+fn gruhhhh(ught: &str) -> HashMap<&str, (i32, i32)> {
     let mut nodes: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut coords: HashMap<&str, (i32, i32)> = HashMap::new();
+    let mut grid: HashMap<(i32, i32), &str> = HashMap::new();
 
     for i in ught.lines() {
         if let Some((key, right)) = i.split_once('-') {
@@ -22,31 +29,107 @@ fn gruhhhh(ught: &str) -> HashMap<&str, Vec<&str>> {
             }
         }
     }
-
-    while nodes.len() != 1 {
-        let to_remove: Vec<&str> = nodes
-          .iter()
-          .filter(|(_, val)| val.len() <= 3 && val.len() != nodes.len())
-          .map(|(&key, _)| key)
-          .collect();
+    // while nodes.len() != 1 {
+    //     let to_remove: Vec<&str> = nodes
+    //       .iter()
+    //       .filter(|(_, val)| val.len() <= 3 && val.len() != nodes.len())
+    //       .map(|(&key, _)| key)
+    //       .collect();
   
-      for key in to_remove {
-          snap(key, &mut nodes);
-      }
-    }
+    //   for key in to_remove {
+    //       snap(key, &mut nodes);
+    //   }
+    // }
     
 
-    nodes
+    // nodes
+    let (&corner_key, corner_neighbors) = nodes
+        .iter()
+        .find(|(_, val)| val.len() == 2)
+        .expect("No corner node found");
+
+    coords.insert(corner_key, (0, 0));
+    grid.insert((0, 0), corner_key);
+
+    coords.insert(corner_neighbors[0], (1, 0));
+    grid.insert((1, 0), corner_neighbors[0]);
+
+    coords.insert(corner_neighbors[1], (0, 1));
+    grid.insert((0, 1), corner_neighbors[1]);
+
+    let mut max_x = 1;
+    let mut curr = corner_neighbors[0];
+    while let Some(&next) = nodes[curr]
+        .iter()
+        .find(|&&n| !coords.contains_key(n) && nodes[n].len() <= 3)
+    {
+        max_x += 1;
+        coords.insert(next, (max_x, 0));
+        grid.insert((max_x, 0), next);
+        curr = next;
+
+        if nodes[curr].len() == 2 {
+            break;
+        }
+    }
+
+    let mut max_y = 1;
+    let mut curr = corner_neighbors[1];
+    while let Some(&next) = nodes[curr]
+        .iter()
+        .find(|&&n| !coords.contains_key(n) && nodes[n].len() <= 3)
+    {
+        max_y += 1;
+        coords.insert(next, (0, max_y));
+        grid.insert((0, max_y), next);
+        curr = next;
+
+        if nodes[curr].len() == 2 {
+            break;
+        }
+    }
+
+
+    for y in 1..=max_y {
+        for x in 1..=max_x {
+            let left = grid[&(x - 1, y)];
+            let up = grid[&(x, y - 1)];
+
+            let &next = nodes[left]
+                .iter()
+                .find(|&&n| !coords.contains_key(n) && nodes[up].contains(&n))
+                .expect("Missing shared neighbor");
+
+            coords.insert(next, (x, y));
+            grid.insert((x, y), next);
+        }
+    }
+
+   let raw_1 = coords["1"];
+    let raw_2 = coords["2"];
+    let raw_3 = coords["3"];
+
+    for mode in 0..8 {
+        let p1 = transform(raw_1, mode);
+        let p2 = transform(raw_2, mode);
+        let p3 = transform(raw_3, mode);
+
+        let dx = 47 - p1.0;
+        let dy = 30 - p1.1;
+
+        if (p2.0 + dx, p2.1 + dy) == (29, 59) && (p3.0 + dx, p3.1 + dy) == (56, 35) {
+            for pos in coords.values_mut() {
+                let t = transform(*pos, mode);
+                *pos = (t.0 + dx, t.1 + dy);
+            }
+            break;
+        }
+    }
+
+    coords
 }
 
 fn main() {
-//     let elves = "7-8
-// 6-9,8
-// 1-4,6
-// 5-7,6,2
-// 9-2,4
-// 3-1
-// 8-3";
     let elves = "668-920
 33-835,637,1330
 1250-1278,241
@@ -1617,6 +1700,7 @@ fn main() {
 3-946
 1635-371
 423-1058,1478";
-    let nodes = gruhhhh(elves);
-    println!("{:?}", nodes);
+
+    let final_coords = gruhhhh(elves);
+    println!("{:?}", final_coords.get("2026"));
 }
