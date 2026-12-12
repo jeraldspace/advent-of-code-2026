@@ -1,62 +1,167 @@
-// Online Rust compiler (editor)
-// Write and run Rust online using this editor.
 use std::collections::HashMap;
 
-fn parse_me(randos: &str) -> (f64, f64) {
-    if let Some((val1, val2)) = randos.split_once(",") {
-        let n = val1.parse::<f64>().unwrap();
-        let m = val2.parse::<f64>().unwrap();
-        return (n, m);
+#[derive(Clone, Debug)]
+struct Equation<'a> {
+    terms: HashMap<&'a str, f64>,
+    rhs_x: f64,
+    rhs_y: f64,
+}
+
+fn parse_me(randos: &str) -> Option<(f64, f64)> {
+    let (val1, val2) = randos.trim().split_once(',')?;
+    let n = val1.trim().parse::<f64>().ok()?;
+    let m = val2.trim().parse::<f64>().ok()?;
+    Some((n, m))
+}
+
+fn solve_remaining<'a>(
+    no_mana: &[&'a str],
+    coords: &mut HashMap<&'a str, (f64, f64)>,
+) {
+    let mut eqs: Vec<Equation<'a>> = Vec::new();
+
+    for &ins in no_mana {
+        let parts: Vec<&str> = ins.split_whitespace().collect();
+        let mut terms: HashMap<&'a str, f64> = HashMap::new();
+        let (mut rhs_x, mut rhs_y) = (0.0, 0.0);
+
+        if parts.len() >= 6 && parts[1] == "is" && parts[2] == "between" {
+            *terms.entry(parts[0]).or_insert(0.0) += 2.0;
+            *terms.entry(parts[3]).or_insert(0.0) -= 1.0;
+            *terms.entry(parts[5]).or_insert(0.0) -= 1.0;
+        } else if parts.len() >= 5 && parts[1] == "is" && parts[3] == "from" {
+            let Some((dx, dy)) = parse_me(parts[2]) else {
+                continue;
+            };
+            *terms.entry(parts[0]).or_insert(0.0) += 1.0;
+            *terms.entry(parts[4]).or_insert(0.0) -= 1.0;
+            rhs_x = dx;
+            rhs_y = dy;
+        } else {
+            continue;
+        }
+
+        terms.retain(|&var, &mut coeff| {
+            if let Some(&(kx, ky)) = coords.get(var) {
+                rhs_x -= coeff * kx;
+                rhs_y -= coeff * ky;
+                false
+            } else {
+                coeff.abs() > 1e-9
+            }
+        });
+
+        if !terms.is_empty() {
+            eqs.push(Equation { terms, rhs_x, rhs_y });
+        }
     }
-    return (0.0, 0.0);
+
+    let mut solved_stack: Vec<(&'a str, Equation<'a>)> = Vec::new();
+
+    while let Some(pivot_idx) = eqs.iter().position(|eq| !eq.terms.is_empty()) {
+        let mut pivot = eqs.swap_remove(pivot_idx);
+        let (&pivot_var, &pivot_coeff) = pivot.terms.iter().next().unwrap();
+
+        for coeff in pivot.terms.values_mut() {
+            *coeff /= pivot_coeff;
+        }
+        pivot.rhs_x /= pivot_coeff;
+        pivot.rhs_y /= pivot_coeff;
+
+        for eq in &mut eqs {
+            if let Some(c) = eq.terms.remove(pivot_var) {
+                for (&var, &p_coeff) in &pivot.terms {
+                    if var != pivot_var {
+                        let entry = eq.terms.entry(var).or_insert(0.0);
+                        *entry += -c * p_coeff;
+                        if entry.abs() < 1e-9 {
+                            eq.terms.remove(var);
+                        }
+                    }
+                }
+                eq.rhs_x -= c * pivot.rhs_x;
+                eq.rhs_y -= c * pivot.rhs_y;
+            }
+        }
+
+        solved_stack.push((pivot_var, pivot));
+    }
+
+    while let Some((var, eq)) = solved_stack.pop() {
+        let mut x = eq.rhs_x;
+        let mut y = eq.rhs_y;
+        for (&other_var, &coeff) in &eq.terms {
+            if other_var != var {
+                if let Some(&(ox, oy)) = coords.get(other_var) {
+                    x -= coeff * ox;
+                    y -= coeff * oy;
+                }
+            }
+        }
+        coords.insert(var, (x, y));
+    }
 }
 
 fn sobaby(puzz: &str) -> HashMap<&str, (f64, f64)> {
     let mut coords: HashMap<&str, (f64, f64)> = HashMap::new();
     let mut queue: Vec<&str> = puzz.lines().collect();
+
     while !queue.is_empty() {
         let mut no_mana: Vec<&str> = Vec::new();
         let mut succ = false;
-    
+
         for ins in queue {
-            let ehemm: Vec<&str> = ins.split(' ').collect();
+            let ehemm: Vec<&str> = ins.split_whitespace().collect();
             if ehemm.len() < 4 {
                 continue;
-            } else {
-                if ehemm.len() == 4 && ehemm[2] == "at" {
-                    let (val_1, val_2) = parse_me(ehemm[3]);
+            }
+
+            if ehemm.len() == 4 && ehemm[2] == "at" {
+                if let Some((val_1, val_2)) = parse_me(ehemm[3]) {
                     coords.insert(ehemm[0], (val_1, val_2));
-                    succ = true;
-                } else if ehemm[1] == "is" && ehemm[2] == "between" {
-                    let (Some(&(x1, y1)), Some(&(x2, y2))) = (coords.get(ehemm[3]), coords.get(ehemm[5])) else {
-                        no_mana.push(ins);
-                        continue;
-                    };
-                    let midpoint = ((x1 + x2) / 2.0, (y1 + y2) / 2.0);
-                    coords.insert(ehemm[0], (midpoint.0, midpoint.1));
-                    succ = true;
-                } else if ehemm[1] == "is" && ehemm[3] == "from" {
-                    let Some(&(x2, y2)) = coords.get(ehemm[4]) else {
-                        no_mana.push(ins);
-                        continue;
-                    };
-                    let (val_1, val_2) = parse_me(ehemm[2]);
-                    coords.insert(ehemm[0], (val_1+x2, val_2+y2));
                     succ = true;
                 }
-                
-                else {
-                    let (val_1, val_2) = parse_me(ehemm[2]);
-                    coords.insert(ehemm[0], (val_1, val_2));
+            } else if ehemm.len() >= 6 && ehemm[1] == "is" && ehemm[2] == "between" {
+                match (coords.get(ehemm[3]), coords.get(ehemm[5])) {
+                    (Some(&(x1, y1)), Some(&(x2, y2))) => {
+                        coords.insert(ehemm[0], ((x1 + x2) / 2.0, (y1 + y2) / 2.0));
+                        succ = true;
+                    }
+                    (Some(&(x1, y1)), None) if coords.contains_key(ehemm[0]) => {
+                        let (mx, my) = coords[ehemm[0]];
+                        coords.insert(ehemm[5], (2.0 * mx - x1, 2.0 * my - y1));
+                        succ = true;
+                    }
+                    (None, Some(&(x2, y2))) if coords.contains_key(ehemm[0]) => {
+                        let (mx, my) = coords[ehemm[0]];
+                        coords.insert(ehemm[3], (2.0 * mx - x2, 2.0 * my - y2));
+                        succ = true;
+                    }
+                    _ => no_mana.push(ins),
+                }
+            } else if ehemm.len() >= 5 && ehemm[1] == "is" && ehemm[3] == "from" {
+                let Some((dx, dy)) = parse_me(ehemm[2]) else {
+                    continue;
+                };
+                if let Some(&(x2, y2)) = coords.get(ehemm[4]) {
+                    coords.insert(ehemm[0], (x2 + dx, y2 + dy));
                     succ = true;
+                } else if let Some(&(x1, y1)) = coords.get(ehemm[0]) {
+                    coords.insert(ehemm[4], (x1 - dx, y1 - dy));
+                    succ = true;
+                } else {
+                    no_mana.push(ins);
                 }
             }
         }
+
         if !succ {
+            solve_remaining(&no_mana, &mut coords);
             break;
         }
         queue = no_mana;
     }
+
     coords
 }
 
@@ -863,5 +968,5 @@ RRPF is between PKFVKT and TCBKQR
 JDJ is at 20030,19076";
 
     let shab = sobaby(puzz);
-    println!("{:?}", shab.get("SHOVEL"));
+    println!("{:?}", shab.get("X"));
 }
